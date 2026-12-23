@@ -29,6 +29,7 @@ def verify(p,h):
     if sha(p)!=h:raise ValueError("Input hash mismatch: "+str(p))
 def checkpoint(p,signature,fn):
     j=p.with_name(p.name+".json")
+    signature=json.loads(json.dumps(signature,default=str))
     if p.exists() and j.exists():
         r=readj(j)
         if r["signature"]!=signature or r["sha256"]!=sha(p):raise ValueError("Checkpoint mismatch "+str(p))
@@ -62,7 +63,10 @@ def filters(a):
     ledger=[]
     for b,(url,pivot) in ext.URLS.items():
         import bd_sed02_assets as assets
-        p=assets.get(url,a.assets/"sed04c_stsci_v7"/(b+".txt"),ledger)
+        existing=a.assets/"sed04b_stsci_v7"/(b+".txt")
+        receipt=existing.with_name(existing.name+".source.json")
+        if existing.is_file() and receipt.is_file() and readj(receipt).get("url")==url and readj(receipt).get("sha256")==sha(existing):p=existing
+        else:p=assets.get(url,a.assets/("sed04c_stsci_v7_"+a.mode)/(b+".txt"),ledger)
         m=assets.filter_info(p,pivot);meta[b]=m
         w,t=np.loadtxt(p,skiprows=1).T
         f[b]=(w,t,float(base.TRAP(t/w,w)))
@@ -173,6 +177,7 @@ def cigale(a,fil,meta):
             counts.append(dict(model_id=tag,population=r["population"],planned_redshifts=len(eligible),valid=int(t.status.eq("OK").sum()),failed=int(t.status.ne("OK").sum()),reason="; ".join(t.loc[t.status.ne("OK"),"reason"].dropna().astype(str).unique()[:3]) if "reason" in t else ""))
         if i%10==0 or i+1==len(plan):
             csv(a.out/"cigale_model_counts.csv",pd.DataFrame(counts));say("CIGALE",i+1,len(plan))
+            report(a,{"stage":"SED04c","mode":a.mode,"status":"RUNNING","processed_rest_models":len(counts),"planned_rest_models":len(plan)})
     t=pd.DataFrame(counts);csv(a.out/"cigale_model_counts.csv",t)
     return {"planned_rest_models":len(plan),"processed_rest_models":len(t),"valid_grid_rows":int(t.valid.sum()),"failed_rows":int(t.failed.sum()),"planned_grid_rows":int(t.planned_redshifts.sum()),"complete":bool(t.valid.sum()==t.planned_redshifts.sum() and not t.failed.sum())}
 def votable(p):
@@ -223,7 +228,8 @@ def morley(a,fil,meta):
                 return pd.DataFrame([dict(**r,family="Morley2012",source_class="BD_atmosphere",path=str(q),spectrum_sha=sha(q),original_wavelength_unit=str(wu),original_flux_unit=str(fu),status="OK",**bands(w,y/max(y),fil))])
             except Exception as e:return pd.DataFrame([dict(**r,status="ERROR",reason=type(e).__name__+": "+str(e)[:300])])
         q=checkpoint(parts/(tag+".csv"),r,run);results.append(q)
-        if len(results)%10==0:say("MORLEY",len(results),len(rows))
+        if len(results)%10==0:
+            say("MORLEY",len(results),len(rows));csv(a.out/"morley_grid.csv",pd.concat(results,ignore_index=True));report(a,{"stage":"SED04c","mode":a.mode,"status":"RUNNING","processed":len(results),"planned":len(rows)})
     g=pd.concat(results,ignore_index=True);csv(a.out/"morley_grid.csv",g)
     return {"indexed":len(rows),"valid":int(g.status.eq("OK").sum()),"failed":int(g.status.ne("OK").sum()),"complete":bool(g.status.eq("OK").all())}
 
@@ -259,7 +265,7 @@ def position(scale,x,y,others,current,mjd,band,motion,wcs,ox,oy):
     pool=[]
     for name,b,t,ra,dec in others:
         dt=(mjd-t)/365.25
-        if abs(mjd-t)<=1:offset=0.;method="independent_same_visit"
+        if abs(mjd-t)<=1:offset=dt if motion is not None else 0.;method="independent_same_visit"
         elif motion is not None and abs(dt)<=3 and b==band:offset=dt;method="same_filter_PM_prediction"
         else:continue
         c=SkyCoord(ra*u.deg,dec*u.deg)
