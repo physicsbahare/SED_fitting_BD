@@ -135,7 +135,17 @@ def extract(a, info):
         raise ValueError("Invalid target coordinates")
     if not np.allclose(d.RA,d["skycoord.ra"],rtol=0,atol=1e-9) or not np.allclose(d.Dec,d["skycoord.dec"],rtol=0,atol=1e-9):
         raise ValueError("Coordinate columns disagree")
-    rows, qc = [], []
+    rows, qc, comparison = [], [], []
+    original = m.set_index("ID").loc[ids]
+    for b in BANDS:
+        for prefix in ("f","new_e"):
+            col=f"{prefix}_{b}"
+            x=d[col].to_numpy(float); y=original[col].to_numpy(float)
+            agree=np.isclose(x,y,rtol=1e-8,atol=1e-8,equal_nan=True)
+            finite=np.isfinite(x)&np.isfinite(y)
+            comparison.append(dict(column=col,n_agree=int(agree.sum()),n_disagree=int((~agree).sum()),max_abs_difference=float(np.max(np.abs(x[finite]-y[finite]))) if finite.any() else None))
+    write_json(a.out/"master_photometry_comparison.json",comparison)
+    info["master_photometry_disagreements"]=sum(q["n_disagree"] for q in comparison)
     for b in BANDS:
         f = d[f"f_{b}"].to_numpy(float)
         e = d[f"new_e_{b}"].to_numpy(float)
