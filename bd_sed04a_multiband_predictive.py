@@ -175,6 +175,22 @@ def catalog_step(a,targets):
     return dict(n_primer_catalog_paths=len(paths),catalog_audit=audit,n_sources_with_candidate_extra_measurement=int((counts>0).sum()),
                 note="Catalog matches are provisional; no duplicated bands enter fitting. Missing matches do not imply missing imaging coverage. Raw apertures are not total photometry.")
 
+def cal_inventory(a,targets):
+    root=a.sed01.parent/"pm212_followup_v1"
+    p=root/"acquisition_audit.csv"
+    verify(p,"1b7f2709b3a3ab91ceb058a69d05f46a6e1c0bd38572ade29e2c49a13ff08053")
+    t=pd.read_csv(p)
+    if not set(t.candidate_id).issubset(set(targets.candidate_id)):raise ValueError("Unexpected CAL candidate")
+    q=t[t.status.eq("CACHED") & ~t["filter"].isin(BANDS)].copy()
+    if q.candidate_id.nunique()!=140:raise ValueError("Reviewed CAL coverage count mismatch")
+    v=q.groupby(["candidate_id","filter"],as_index=False).agg(n_cached_files=("filename","nunique"),first_mjd=("mjd","min"),last_mjd=("mjd","max"))
+    write(a.out/"extra_cal_candidate_bands.csv",v)
+    counts=v.groupby("filter").candidate_id.nunique().rename("n_candidates").reset_index()
+    write(a.out/"extra_cal_band_counts.csv",counts)
+    # Receipt coverage is not a validated flux measurement. A proper-motion
+    # aware forced-photometry step must check masks, units and aperture/PSF.
+    return dict(n_candidates=int(q.candidate_id.nunique()),n_candidate_band_pairs=len(v),n_cached_records=len(q),note="Previously reviewed cached CAL receipts only; no new photometry or downloads.")
+
 def larson_step(a,filters):
     root=a.assets/"larson_2023";root.mkdir(parents=True,exist_ok=True)
     ledger=[];arc=assets.get(LARSON,root/"LarsonSEDTemplates.tar.xz",ledger,limit=100*1024**2)
@@ -346,6 +362,8 @@ def main():
         # Catalog issues must not block the model predictive experiment.
         try:info["blocks"]["catalogs"]=catalog_step(a,targets)
         except Exception as e:info["errors"]["catalogs"]=str(e);(a.out/"catalog_error.txt").write_text(traceback.format_exc())
+        try:info["blocks"]["cal_coverage"]=cal_inventory(a,targets)
+        except Exception as e:info["errors"]["cal_coverage"]=str(e);(a.out/"cal_coverage_error.txt").write_text(traceback.format_exc())
         report(a,info)
         # Existing saved model grids are used even if the public Larson
         # archive is temporarily inaccessible; record exactly which ran.
@@ -356,7 +374,7 @@ def main():
         except Exception as e:info["errors"]["larson"]=type(e).__name__+": "+str(e);(a.out/"larson_error.txt").write_text(traceback.format_exc());say("LARSON_ERROR",str(e))
         report(a,info)
         info["blocks"]["predictive"]=predictions(a,phot,local,star,ext)
-        info["status"]="COMPLETE_WITH_REVIEW" if info["errors"] else "COMPLETE"
+        info["status"]="COMPLETE_WITH_REVIEW" if info["errors"] or any(x.get("status")!="OK" for x in info["blocks"].get("catalogs",{}).get("catalog_audit",[])) else "COMPLETE"
     except Exception as e:
         info["status"]="FAILED";info["errors"]["fatal"]=type(e).__name__+": "+str(e);(a.out/"error.txt").write_text(traceback.format_exc());say(info["errors"]["fatal"])
     finally:report(a,info);say(json.dumps(info,indent=2));say("REVIEW",a.out/"review_sed04a_pm212.zip")
