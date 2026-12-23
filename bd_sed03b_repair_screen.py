@@ -20,7 +20,7 @@ REVIEW={"summary.json":"1f575cb3b5c9e09649a45d7197a04b2fee16accc67253c98b682c6ad
 "extragal_done.json":"9bd853998d25d7632b83e676621d0735432c20e5754ea89d21488063d5035969",
 "stars_done.json":"5efe8045da8c224060d20b0295a55fea15cdfb9b1d52abb2b09b8729fe862973",
 "provenance.json":"83883e283df3f933e5388050b8225a31b0b72a230362a3a9c53e4ee993e089f3",
-"local_family_counts.csv":"932329671e09ce66e1eb40d5722b55d7c6572ec5d617dfcd94974a4eaf3",
+"local_family_counts.csv":"932329671e09ce66e1eb40d5722b55d7c6572ec5d74d5c617dfcd94974a4eaf3",
 "extragal_failures.csv":"7f857816063a116378b3c7c1512883e3b72997a96131f684472a6a89bd6a8d50"}
 DUST=[(0.,-.7)]+[(a,s) for s in (-.7,-1.2) for a in (.25,.5,1.,2.,3.,4.,6.)]
 HOST={"S0_template_norm.sed","Sb_template_norm.sed","Spi4_template_norm.sed","M82_template_norm.sed"}
@@ -210,21 +210,7 @@ def screening(a,ext,info):
     csvwrite(a.out/"preliminary_best_by_class.csv",bt);csvwrite(a.out/"preliminary_rank_212.csv",rt)
     counts=rt.groupby(["variant","error_floor_fraction","provisional_winner"]).size().rename("n").reset_index()
     csvwrite(a.out/"preliminary_counts.csv",counts)
-    # Grid-based colors only, not full spectral curves.
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from matplotlib.backends.backend_pdf import PdfPages
-    pv=np.array([1.15408,1.50090,2.77623,4.40174])
-    primary=bt[(bt.variant=="base")&(bt.error_floor_fraction==.05)]
-    with PdfPages(a.out/"preliminary_SED_212.pdf") as pdf:
-        for cid,g in primary.groupby("candidate_id"):
-            fig,ax=plt.subplots(figsize=(7,4.5))
-            r=g.iloc[0];ax.errorbar(pv,[r["observed_"+b] for b in BANDS],yerr=[r["sigma_"+b] for b in BANDS],fmt="ko",capsize=3,label="Observed")
-            for row in g.to_dict("records"):
-                ax.plot(pv,[row["model_"+b] for b in BANDS],"o--",ms=3,label=f'{row["source_class"]} ({row["conditional_AIC"]:.1f})')
-            ax.set(xlabel="Pivot wavelength (micron)",ylabel="Flux density (nJy)",title=f"ID {cid} | conditional fixed-template AIC")
-            ax.legend(fontsize=8);fig.tight_layout();pdf.savefig(fig);plt.close(fig)
+    # Actual spectral plots are generated only by bd_sed03c_verified_curves.py.
     info["screening"]=dict(n_candidates=int(rt.candidate_id.nunique()),n_rank_rows=len(rt),n_grid_rows=len(grid),counts=counts.to_dict("records"))
 def report(a,info):
     dump(a.out/"summary.json",info)
