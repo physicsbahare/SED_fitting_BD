@@ -8,7 +8,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import bd_sed04c_repair_v3 as oldcode
-from bd_sed04c_repair_v3 import OLD,SEL_SHA,CAL_SHA,sha,readj,dump,csv,say,verify,selected,checkpoint,provenance
+from bd_sed04c_repair_v3 import OLD,SEL_SHA,CAL_SHA,sha,readj,dump,csv,say,verify,selected,checkpoint
+def provenance(a,x):
+    p=a.out/"provenance.json"
+    x={"mode":a.mode,"code_sha":sha(Path(__file__)),"helper_sha":sha(Path(oldcode.__file__)),**x}
+    if p.exists() and readj(p)!=x:raise ValueError("Provenance changed; use a new directory")
+    dump(p,x);return x
 def report(a,info):
     dump(a.out/"summary.json",info)
     z=a.out/f"review_sed04d_{a.mode}.zip";tmp=z.with_suffix(".tmp")
@@ -95,7 +100,8 @@ def cal(a):
     from astropy.coordinates import SkyCoord
     import astropy.units as u
     from scipy.ndimage import gaussian_filter
-    from stdatamodels.jwst.datamodels import dqflags
+    try:from stdatamodels.jwst.datamodels import dqflags
+    except ImportError:from jwst.datamodels import dqflags
     if dqflags.pixel["JUMP_DET"]!=4 or dqflags.pixel["DO_NOT_USE"]!=1:raise ValueError("Unexpected DQ definitions")
     sys.path.insert(0,str(a.bd/"pm86_upstream/src"))
     roots=[a.results/"pm212_measurements_v1",a.results/"pm212_followup_v1"]
