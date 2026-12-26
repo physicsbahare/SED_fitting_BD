@@ -91,7 +91,8 @@ def axes_for(fam,name):
         q=extract(r"teff_("+NUM+r")_grav_("+NUM+r")_mh_("+NUM+r")_co_("+NUM+r")",name)
         if q is None:return None,None
         k=extract(r"logkzz_("+NUM+r")",name)
-        return ("equilibrium" if k is None else "disequilibrium"),dict(zip(["teff","gravity","metallicity","co"],map(float,q)),**({"logkzz":float(k[0])} if k is not None else {}))
+        deq=k is not None and float(k[0])!=0.
+        return ("disequilibrium" if deq else "equilibrium"),dict(zip(["teff","gravity","metallicity","co"],map(float,q)),**({"logkzz":float(k[0])} if deq else {}))
     if fam=="Elf_Owl":
         q=extract(r"logzz_("+NUM+r")_teff_("+NUM+r")_grav_("+NUM+r")_mh_("+NUM+r")_co_("+NUM+r")",name)
         return "default",None if q is None else dict(zip(["logkzz","teff","gravity","metallicity","co"],map(float,q)))
@@ -119,7 +120,8 @@ def audit(a,g):
     # Treat empirical template identity as a separate discrete search, not k=1.
     g["subfamily"]=g.family.astype(str)
     flame=g.family.eq("Flame_Skimmer")
-    g.loc[flame,"subfamily"]=np.where(g.loc[flame,"path"].str.contains(r"logkzz_",case=False,regex=True),"Flame_Skimmer_DEQ","Flame_Skimmer_EQ")
+    kzz=pd.to_numeric(g.loc[flame,"path"].str.extract(r"logkzz_("+NUM+r")",flags=re.I,expand=False),errors="coerce").fillna(0.)
+    g.loc[flame,"subfamily"]=np.where(kzz.ne(0.),"Flame_Skimmer_DEQ","Flame_Skimmer_EQ")
     ci=g.family.eq("CIGALE_BC03")
     g.loc[ci,"subfamily"]=g.loc[ci,"population"]
     results=[];details=[];fail=[]
@@ -236,8 +238,24 @@ def fit(a,g,phot,prior,e,ids):
     change["changed_class"]=change.source_class.ne(change.source_class_original)
     u.csv(a.out/"classification_changes.csv",change)
     return dict(n_candidates=212,n_grid_rows=len(g),n_extra_pairs=len(e),n_extra_candidates=len(scenarios["all_extra_review"]),n_extra_candidates_without_crosscal_discrepancy=len(scenarios["exclude_crosscal_discrepant"]),counts=cnt.to_dict("records"),note="Exploratory CAL photometry only, conditional AIC=chi2+2; no final classification or physical confirmation.")
+def selftest():
+    eq,axes=axes_for("Flame_Skimmer","spectra_teff_500_grav_100_mh_+0.0_co_1.5_R30000.nc")
+    assert eq=="equilibrium" and len(axes)==4
+    deq,axes=axes_for("Flame_Skimmer","spectra_logkzz_7_teff_500_grav_100_mh_+0.0_co_1.5_R30000.nc")
+    assert deq=="disequilibrium" and axes["logkzz"]==7
+    assert axes_for("ATMO2020pp_Meisner","spec_jwst_t225_g3.0_m0.5_kg_g1.25.dat")[1]["metallicity"]==-.5
+    assert axes_for("SAND","SAND_z-0.15_a-0.05_t1100_g4.0_bronze.fits")[1]["alpha_fe"]==-.05
+    m=np.array([[1.,.1,1.],[.1,1.,.1]])
+    y=np.array([[2.,-.1,2.]])
+    err=np.ones_like(y)
+    j,amp,chi=prev.select_predictions(m,y,err,np.arange(3))
+    assert j[0]==0 and amp[0]>0 and np.isclose(chi[0],np.sum((y[0]-amp[0]*m[0])**2))
+    SAY("PASS: physical filename parsing and signed-flux likelihood")
 def main():
-    p=argparse.ArgumentParser();p.add_argument("--bd",required=True,type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--bd",type=Path);p.add_argument("--self-test",action="store_true");a=p.parse_args()
+    selftest()
+    if a.self_test:return
+    if not a.bd:p.error("--bd required")
     a.results=a.bd/"results";a.out=a.results/"sed05b_multiband_v1";a.out.mkdir(parents=True,exist_ok=True)
     info={"stage":"SED05b","status":"RUNNING"};report(a,info)
     try:
