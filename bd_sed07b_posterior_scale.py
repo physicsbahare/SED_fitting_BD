@@ -26,7 +26,7 @@ DOCS={
 "SAND":"https://doi.org/10.3847/2515-5172/ad4bd7",
 "ATMO2020pp_Leggett":"https://doi.org/10.3847/2515-5172/ad1b61",
 "ATMO2020pp_Meisner":"https://doi.org/10.3847/2515-5172/ad1b61",
-"LOWZ":"https://doi.org/10.3847/1538-4357/ae112e",
+"LOWZ":"https://doi.org/10.3847/1538-4365/ae112e",
 "Morley2012":"https://svo2.cab.inta-csic.es/theory/newov2/index.php"}
 ADOPTED=PILOT|{"Bobcat","SAND","ATMO2020pp_Leggett","ATMO2020pp_Meisner"}
 def say(*x):print(*x,flush=True)
@@ -139,6 +139,8 @@ def run(a):
         say("SCALE",done,len(models),"verified in shard",int(q.status.eq("SCALE_VERIFIED").sum()))
         u.dump(a.out/"progress.json",{"completed_unique_spectra":done,"planned":len(models)})
     s=pd.concat(results,ignore_index=True)
+    for col in ["surface_norm_njy","bolometric_fraction"]:
+        if col not in s:s[col]=np.nan
     if len(s)!=len(models) or s.duplicated(KEY).any():raise ValueError("Scale model membership")
     u.csv(a.out/"model_scale_audit.csv.gz",s)
     d=d.merge(s[KEY+["status","surface_norm_njy","bolometric_fraction"]],on=KEY,validate="many_to_one",how="left")
@@ -167,6 +169,7 @@ def run(a):
     primary=full[full.scenario.eq("nircam_legacy_review")].copy()
     primary["context_policy"]="richest_review_unmasked"
     sens=pd.concat([primary[~primary.candidate_id.isin(masked.candidate_id)],masked.assign(context_policy="flag_mask_sensitivity")],ignore_index=True)
+    if primary.candidate_id.nunique()!=212 or sens.candidate_id.nunique()!=212:raise ValueError("Duplicated candidate in output")
     if len(primary)!=212 or len(sens)!=212:raise ValueError("Frozen candidate sample changed")
     u.csv(a.out/"distance_scale_212_review.csv",primary)
     u.csv(a.out/"distance_scale_212_flag_sensitivity.csv",sens)
