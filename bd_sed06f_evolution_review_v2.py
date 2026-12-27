@@ -80,10 +80,10 @@ def table(p,key):
     if key.startswith("Sonora_Flame_Skimmer/"):
         if h.split()!=["Mass/Mjup","Age/Gyr","log(L/Lsun)","Teff","log(g)","Radius/Rjup"]:
             raise ValueError("Unexpected Flame Skimmer header")
-        a=np.loadtxt(p,skiprows=1);t=pd.DataFrame(a,columns=COLS)
+        a=np.loadtxt(p,skiprows=1,ndmin=2);t=pd.DataFrame(a,columns=COLS)
     elif key.startswith("ATMO2020/"):
         if not all(s in h2 for s in ["M/Msun","Gyr","R/Rsun","log(g[cm/s^2])"]):raise ValueError("Unexpected ATMO raw units")
-        t=pd.DataFrame(np.loadtxt(p,comments="#"),columns=["mass","age","Teff","logL","radius","logg"])
+        t=pd.DataFrame(np.loadtxt(p,comments="#",ndmin=2),columns=["mass","age","Teff","logL","radius","logg"])
         t["mass"]*=M_sun.value/M_jup.value;t["radius"]*=R_sun.value/R_jup.value
     else:raise ValueError("Unknown evolution model")
     if not len(t) or not np.isfinite(t.to_numpy(float)).all() or (t[["mass","age","Teff","radius"]]<=0).to_numpy().any():raise ValueError("Invalid evolution table")
@@ -149,6 +149,11 @@ def selftest():
         logL=np.log10(4*np.pi*(rad*R_jup.value)**2*sigma_sb.value*T**4/L_sun.value)
         p.write_text("Mass/Mjup Age/Gyr log(L/Lsun) Teff log(g) Radius/Rjup\n"+f"{mass} 1 {logL} {T} {lg} {rad}\n")
         assert bool(table(p,"Sonora_Flame_Skimmer/test.txt").identity_ok.iloc[0])
+        with p.open("a") as f:f.write(f"{mass} 2 {logL} {T} {lg} {rad}\n")
+        assert len(table(p,"Sonora_Flame_Skimmer/test.txt"))==2
+        atmo=Path(d)/"atmo.txt"
+        atmo.write_text("# synthetic test\n# M/Msun Gyr Teff logL R/Rsun log(g[cm/s^2])\n"+f"{mass*M_jup.value/M_sun.value} 1 {T} {logL} {rad*R_jup.value/R_sun.value} {lg}\n")
+        assert bool(table(atmo,"ATMO2020/test.txt").identity_ok.iloc[0])
     say("PASS evolutionary table physical identities and scalar positivity check")
 def main():
     p=argparse.ArgumentParser();p.add_argument("--bd",type=Path);p.add_argument("--assets",type=Path);p.add_argument("--self-test",action="store_true");a=p.parse_args()
