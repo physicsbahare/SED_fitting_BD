@@ -73,14 +73,29 @@ def nearby(t,T,g,dt,dg,measure,age_min):
     if h.empty:return None
     # The entire existing window is a top-hat compatibility kernel, not
     # an additional measurement likelihood. Normalize within each node.
-    w=h["w_"+measure].to_numpy(float);w/=w.sum()
+    w=h["w_"+measure].to_numpy(dtype=float,copy=True)
+    total=float(w.sum())
+    if not np.isfinite(total) or total<=0 or not np.isfinite(w).all() or np.any(w<=0):
+        raise ValueError("Invalid conditional weights")
+    w=w/total
     return h[["mass","age","radius","logL","Teff","logg"]].to_numpy(float),w
 def selftest():
     assert np.allclose(widths([0.,1.,3.]),[.5,1.5,1.])
     t=pd.DataFrame({"mass":[1.,1.,2.,2.],"age":[.1,1.,.1,1.],"radius":[1.,.9,1.1,1.],"logL":[-6.,-7.,-6.,-7.],"Teff":[500.]*4,"logg":[4.]*4})
     t=add_weights(t)
-    x,w=nearby(t,500.,4.,50.,.25,"log",0.)
-    assert len(x)==4 and np.isclose(w.sum(),1)
+    before=t[["w_log","w_linear"]].copy(deep=True)
+    with pd.option_context("mode.copy_on_write",True):
+        for measure in ("log","linear"):
+            x,w=nearby(t,500.,4.,50.,.25,measure,0.)
+            assert len(x)==4 and np.isclose(w.sum(),1)
+            assert np.isfinite(w).all() and np.all(w>0)
+            x1,w1=nearby(t,500.,4.,50.,.25,measure,.5)
+            assert len(x1)==2 and np.isclose(w1.sum(),1)
+        pd.testing.assert_frame_equal(t[["w_log","w_linear"]],before)
+    # NumPy read-only input must not affect the weighted quantile helper.
+    v=np.array([1.,2.,3.]);p=np.array([.1,.8,.1])
+    v.setflags(write=False);p.setflags(write=False)
+    assert weighted_q(v,p)[2]==2
     assert nearby(t,1000.,4.,50.,.25,"log",0.) is None
     assert weighted_q([1,2,3],[.1,.8,.1])[2]==2
     assert np.isclose(weighted_q([1.,2.],[.5,.5])[2],1)
@@ -208,16 +223,17 @@ def report(a,info):
     z=a.out/"review_sed07e_physical.zip";tmp=z.with_suffix(".tmp")
     with zipfile.ZipFile(tmp,"w",zipfile.ZIP_DEFLATED) as f:
         for p in sorted(a.out.iterdir()):
-            if p.is_file() and p.suffix in (".csv",".gz",".json",".txt") and p.name!="exit_code.txt":f.write(p,p.name)
+            if p.is_file() and p.suffix in (".csv",".gz",".json",".txt") and p.name not in ("exit_code.txt","run.log"):f.write(p,p.name)
     tmp.replace(z)
 def main():
     p=argparse.ArgumentParser();p.add_argument("--bd",type=Path);p.add_argument("--assets",type=Path);p.add_argument("--self-test",action="store_true");a=p.parse_args()
-    selftest()
-    if a.self_test:return
+    if a.self_test:
+        selftest();return
     if not a.bd or not a.assets:p.error("--bd --assets required")
     a.out=a.bd/"results/sed07e_physical_v1";a.out.mkdir(parents=True,exist_ok=True)
     info={"stage":"SED07e","status":"RUNNING"};report(a,info)
     try:
+        selftest()
         dump(a.out/"provenance.json",{"code_sha":sha(Path(__file__)),"inputs":HASH,"source_revision":REV,"helper_sha":{Path(mod.__file__).name:sha(Path(mod.__file__)) for mod in (ev,ext)},"policies":POLICIES,"mass_measure":"log mass, midpoint cells","age_measure":"log or linear age, midpoint cells within published domain","seed":SEED})
         info.update(status="COMPLETE_WITH_REVIEW",result=run(a))
     except Exception as e:
