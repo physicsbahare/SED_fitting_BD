@@ -101,7 +101,7 @@ def reconcile_teff(row,filename_teff):
     No photometric or spectral values are modified.
     """
     stored=float(row.teff_K);label=float(filename_teff)
-    if np.isclose(label,stored,rtol=0.,atol=1e-6):
+    if np.isclose(label,stored):  # preserve v1 numerical comparison tolerance
         return None
     rec=dict(family=row.family,path=str(row.path),grid_row=int(row.grid_row),
              filename_teff_K=label,grid_teff_K=stored,delta_K=stored-label,
